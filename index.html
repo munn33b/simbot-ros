@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>SimBot Control | Web Interface</title>
+
+  <!-- CSS -->
+  <link rel="stylesheet" href="http://ajax.googleapis.com/ajax/libs/jqueryui/1.8/themes/base/jquery-ui.css" />
+  <link rel="stylesheet" href="./build/style.css" />
+  <link rel="stylesheet" href="./build/font.css" />
+  <link rel="stylesheet" href="./build/bootstrap.min.css" />
+
+  <!-- JS Libraries -->
+  <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.8.0/jquery.min.js"></script>
+  <script src="https://ajax.googleapis.com/ajax/libs/jqueryui/1.8.23/jquery-ui.min.js"></script>
+  <script src="https://unpkg.com/eventemitter2@6.4.9/lib/eventemitter2.js"></script>
+  <script src="./build/roslib.min.js"></script>
+  <script src="./build/keyboardteleop.js"></script>
+  <script src="./js/fullscreen.js"></script>
+  <script src="./js/leo.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/nipplejs/0.9.0/nipplejs.min.js"></script>
+
+  <style>
+    #zone_joystick {
+      position: fixed;
+      bottom: 18vh;
+      left: 8vw;
+      z-index: 1000;
+    }
+  </style>
+</head>
+
+<body>
+  <nav class="navbar navbar-expand-md bg-bar">
+    <div class="container-fluid">
+      <div class="col-2 navbar-brand">
+        <img class="rounded" src="./img/brainswarm.jpg" alt="Logo" style="width: 70px; height: 40px;" />
+      </div>
+      <div class="col-3"></div>
+      <div class="col-2 text-center">
+        <button class="bg-dark btn-sm mx-auto" style="width: 45px; height: 45px;" onclick="fullScreen()">
+          <img class="rounded img-fluid" src="img/nav-bar-fullscreen.svg" alt="FullScreen" style="width: 25px; height: 25px;" />
+        </button>
+      </div>
+      <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#collapsibleNavbar">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div class="col-5 collapse navbar-collapse ml-auto" id="collapsibleNavbar">
+        <ul class="navbar-nav ml-auto">
+          <li class="nav-item ml-auto">
+            <button id="home_btn" class="btn btn-danger btn-sm custom-btn mt-2 ml-3" onclick="ros_connect()">Connect to Server</button>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Joystick -->
+  <div id="zone_joystick"></div>
+
+  <!-- Camera Feed (optional) -->
+  <div class="justify-content-center" style="margin-top: -70px; min-width: 100%; min-height: 100%;">
+    <img src="" class="p-1 center-fit" alt="" id="video" style="background-size: cover" />
+  </div>
+
+  <script>
+    let ros = new ROSLIB.Ros();
+    let connected = false;
+    let teleop = null;
+    let lastDirection = null;
+
+    // Joystick
+    const joystick = nipplejs.create({
+      zone: document.getElementById('zone_joystick'),
+      mode: 'static',
+      position: { left: '50%', top: '50%' },
+      size: 200,
+      color: 'black'
+    });
+
+    function simulateKeyFromJoystick(direction, isDown = true) {
+      const keyMap = {
+        up: 87,     // W
+        down: 83,   // S
+        left: 65,   // A
+        right: 68   // D
+      };
+      const keyCode = keyMap[direction];
+      if (keyCode && KEYBOARDTELEOP && KEYBOARDTELEOP.handleKey) {
+        KEYBOARDTELEOP.handleKey(keyCode, isDown);
+      }
+    }
+
+    joystick.on('dir', (evt, data) => {
+      const dir = data?.direction?.angle;
+      if (dir && dir !== lastDirection) {
+        simulateKeyFromJoystick(dir, true);
+        lastDirection = dir;
+      }
+    });
+
+    joystick.on('end', () => {
+      ['up', 'down', 'left', 'right'].forEach(dir => simulateKeyFromJoystick(dir, false));
+      lastDirection = null;
+    });
+
+    function initTeleop() {
+      teleop = new KEYBOARDTELEOP.Teleop({
+        ros: ros,
+        topic: '/real_robot/real_diff_controller/cmd_vel_unstamped',
+        throttle: 1.0
+      });
+    }
+
+    function ros_connect() {
+      if (connected) {
+        ros.close();
+        connected = false;
+        document.getElementById('home_btn').innerHTML = "Connect to Server";
+        document.getElementById('home_btn').style.background = 'green';
+      } else {
+        ros_init();
+      }
+    }
+
+    function ros_init() {
+      ros.connect('ws://172.104.207.139:9090');
+
+      ros.on('connection', () => {
+        connected = true;
+        document.getElementById('home_btn').innerHTML = "Disconnect";
+        document.getElementById('home_btn').style.background = 'red';
+        initTeleop();
+        console.log('Connected to ROSBridge');
+      });
+
+      ros.on('error', (error) => {
+        console.error('Connection error:', error);
+      });
+
+      ros.on('close', () => {
+        console.log('Connection closed');
+        connected = false;
+      });
+    }
+  </script>
+</body>
+</html>
