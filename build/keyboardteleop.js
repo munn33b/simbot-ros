@@ -26,8 +26,14 @@ KEYBOARDTELEOP.Teleop = function (options) {
   var throttle = options.throttle || 1.0;
 
   this.scale = 1.0;
+  var x = 0, y = 0, z = 0; // latest movement values
 
-  var x = 0, y = 0, z = 0;
+  // Create the publisher once
+  var cmdVel = new ROSLIB.Topic({
+    ros: ros,
+    name: topic,
+    messageType: 'geometry_msgs/Twist'
+  });
 
   // Subscribe to /client_count just once
   var listener = new ROSLIB.Topic({
@@ -38,15 +44,12 @@ KEYBOARDTELEOP.Teleop = function (options) {
 
   listener.subscribe(function (message) {
     console.log("Client Count:", message.data);
-    // Unsubscribe after first message
     listener.unsubscribe();
   });
 
-  // Keyboard handling
+  // Handle keyboard input (update movement values)
   var handleKey = function (keyCode, keyDown) {
-    var oldX = x, oldY = y, oldZ = z;
     var speed = keyDown ? 1 : 0;
-    var pub = true;
 
     // Reset movement
     x = 0;
@@ -72,40 +75,10 @@ KEYBOARDTELEOP.Teleop = function (options) {
       case 69: // E
         y = -0.5 * speed;
         break;
-      default:
-        pub = false;
-    }
-
-    if (pub) {
-      var cmdVel = new ROSLIB.Topic({
-        ros: ros,
-        name: topic,
-        messageType: 'geometry_msgs/Twist'
-      });
-
-      var move_msg = new ROSLIB.Message({
-          linear: {
-            x: x * that.scale * throttle,
-            y: y * that.scale * throttle,
-            z: 0.0
-          },
-          angular: {
-            x: 0.0,
-            y: 0.0,
-            z: z * that.scale * throttle
-          }
-
-      });
-
-      cmdVel.publish(move_msg);
-
-      if (oldX !== x || oldY !== y || oldZ !== z) {
-        that.emit('change', move_msg);
-      }
     }
   };
 
-  // Expose handleKey to external joystick
+  // Expose for joystick or external call
   KEYBOARDTELEOP.handleKey = handleKey;
 
   // Register keyboard events
@@ -116,6 +89,23 @@ KEYBOARDTELEOP.Teleop = function (options) {
   body.addEventListener('keyup', function (e) {
     handleKey(e.keyCode, false);
   }, false);
+
+  // Publish at 20 Hz
+  setInterval(function () {
+    var move_msg = new ROSLIB.Message({
+      linear: {
+        x: x * that.scale * throttle,
+        y: y * that.scale * throttle,
+        z: 0.0
+      },
+      angular: {
+        x: 0.0,
+        y: 0.0,
+        z: z * that.scale * throttle
+      }
+    });
+    cmdVel.publish(move_msg);
+  }, 50); // 50 ms = 20 Hz
 };
 
 KEYBOARDTELEOP.Teleop.prototype.__proto__ = EventEmitter2.prototype;
